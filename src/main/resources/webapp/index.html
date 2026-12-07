@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>College Event Management System</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#f1f5f9;color:#0f172a}
+header{background:linear-gradient(90deg,#1e3a8a,#2563eb);color:#fff;padding:20px 32px}header h1{margin:0;font-size:24px}
+main{max-width:1100px;margin:auto;padding:20px}h2{margin:26px 0 10px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.card{background:#fff;border-radius:10px;padding:16px;box-shadow:0 1px 4px #0002}.stat b{font-size:28px;display:block}
+input,select,button{padding:8px;margin:3px 0;width:100%;border:1px solid #cbd5e1;border-radius:6px;font:inherit}
+button{background:#1e40af;color:#fff;border:0;cursor:pointer}button.d{background:#dc2626;width:auto;padding:4px 10px}
+.bar{height:8px;background:#e2e8f0;border-radius:4px;margin:8px 0 2px}.bar i{display:block;height:100%;background:#2563eb;border-radius:4px}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:#dbeafe}table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px}
+td,th{padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:left}#msg{position:fixed;right:16px;bottom:16px;background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;display:none}
+</style></head><body>
+<header><h1>College Event Management System</h1><small>Events · Students · Registrations</small></header>
+<main>
+<div class="grid" id="stats"></div>
+<div class="grid" style="margin-top:20px">
+ <form class="card" onsubmit="handleCreateEvent(event)"><b>Create Event</b>
+  <input id="en" placeholder="Event name" required><input id="ed" type="date" required>
+  <input id="ev" placeholder="Venue" required><input id="ec" type="number" min="1" value="50" required><button>Create Event</button></form>
+ <form class="card" onsubmit="handleRegister(event)"><b>Register Student</b>
+  <input id="sn" placeholder="Student name" required><input id="se" type="email" placeholder="Email" required>
+  <input id="sd" placeholder="Department" value="CSE"><select id="sev" required></select><button>Register</button></form>
+</div>
+<h2>Events</h2><div class="grid" id="events"></div>
+<h2>Participants</h2><select id="filter" onchange="load()" style="max-width:300px"></select>
+<table><thead><tr><th>Student</th><th>Email</th><th>Event</th><th>Registered</th><th></th></tr></thead><tbody id="roster"></tbody></table>
+</main><div id="msg"></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(url,method='GET',body){
+  const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const j=await r.json(); if(!r.ok) throw new Error(j.error||'Request failed'); return j;}
+function toast(m){const t=$('msg');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',3000);}
+async function load(){
+  const f=$('filter').value;
+  const [s,ev,rg]=await Promise.all([api('/api/dashboard'),api('/api/events'),api('/api/registrations'+(f?'?eventId='+f:''))]);
+  $('stats').innerHTML=[['Events',s.events],['Students',s.students],['Registrations',s.registrations],['Upcoming',s.upcoming]]
+    .map(([l,v])=>`<div class="card stat"><b>${v}</b>${l}</div>`).join('');
+  $('events').innerHTML=ev.map(e=>{const pct=Math.min(100,Math.round(e.registered*100/e.capacity));
+    const st=e.registered>=e.capacity?'Sold Out':pct>=80?'Filling Fast':'Upcoming';
+    return `<div class="card"><b>${esc(e.name)}</b><div>${esc(e.date)} · ${esc(e.venue)}</div><span class="tag">${st}</span>
+    <div class="bar"><i style="width:${pct}%"></i></div><small>${e.registered}/${e.capacity} seats</small><br>
+    <button class="d" onclick="delEvent(${e.id})">Delete</button></div>`}).join('')||'<p>No events yet.</p>';
+  const opts=ev.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join('');
+  const cur=$('sev').value; $('sev').innerHTML=opts; if(cur)$('sev').value=cur;
+  $('filter').innerHTML='<option value="">All events</option>'+opts; $('filter').value=f;
+  $('roster').innerHTML=rg.map(r=>`<tr><td>${esc(r.studentName)}</td><td>${esc(r.studentEmail)}</td><td>${esc(r.eventName)}</td>
+    <td>${esc(r.registrationDate)}</td><td><button class="d" onclick="cancelReg(${r.id})">Cancel</button></td></tr>`).join('');
+}
+async function handleCreateEvent(e){e.preventDefault();
+  try{await api('/api/events','POST',{name:$('en').value,date:$('ed').value,venue:$('ev').value,capacity:+$('ec').value});
+    e.target.reset();toast('Event created');load();}catch(x){toast(x.message)}}
+async function handleRegister(e){e.preventDefault();
+  try{await api('/api/registrations','POST',{eventId:+$('sev').value,name:$('sn').value,email:$('se').value,department:$('sd').value});
+    toast('Registered!');load();}catch(x){toast(x.message)}}
+async function delEvent(id){if(!confirm('Delete event and its registrations?'))return;
+  try{await api('/api/events/'+id,'DELETE');load();}catch(x){toast(x.message)}}
+async function cancelReg(id){try{await api('/api/registrations/'+id,'DELETE');toast('Cancelled');load();}catch(x){toast(x.message)}}
+load();
+</script></body></html>
